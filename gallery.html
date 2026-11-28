@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Manhwa AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+  <style>
+    [hidden] { display:none !important; }
+    .g-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:18px; }
+    .g-bar .grp { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .g-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:22px; }
+    .g-card { background:#fff; border:var(--line) solid var(--ink); box-shadow:5px 5px 0 var(--ink); display:flex; flex-direction:column; min-width:0; }
+    .g-cover { display:block; aspect-ratio:1/1; position:relative; background:repeating-linear-gradient(135deg,#fff 0 8px,var(--tone) 8px 16px); border-bottom:var(--line) solid var(--ink); overflow:hidden; }
+    .g-cover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; transition:opacity .4s; }
+    .g-cover img.loaded { opacity:1; }
+    .g-meta { padding:10px 12px 12px; display:flex; flex-direction:column; gap:4px; min-width:0; }
+    .g-meta strong { font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .g-meta small { color:var(--ink-2); font-size:13px; }
+    .g-tag { align-self:flex-start; font-size:12px; font-weight:700; border:2px solid var(--ink); border-radius:999px; padding:1px 8px; background:var(--tone); }
+    .g-tag.failed { background:#ffe3e0; border-color:var(--red-ink); color:var(--red-ink); }
+    .g-tag.wait { background:var(--yellow-2); }
+    .g-act { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+    .g-star { position:absolute; top:8px; right:8px; z-index:2; width:36px; height:36px; display:grid; place-items:center; font-size:20px; line-height:1; background:#fff; border:2px solid var(--ink); border-radius:50%; cursor:pointer; box-shadow:2px 2px 0 var(--ink); }
+    .g-star.on { background:var(--yellow); }
+    .g-usage { margin:0 0 18px; padding:12px 14px; border:2px solid var(--ink); background:var(--yellow-2); border-radius:8px; font-weight:700; font-size:14.5px; }
+    .g-meter { height:12px; margin-top:8px; border:2px solid var(--ink); background:#fff; border-radius:6px; overflow:hidden; }
+    .g-meter i { display:block; height:100%; background:var(--ink); }
+    .g-unlock { display:flex; flex-wrap:wrap; gap:10px; margin:0 0 18px; }
+    .g-unlock input { flex:1 1 200px; }
+    .g-empty { text-align:center; padding:40px 10px; font-weight:700; color:var(--ink-2); }
+    .btn-danger { background:var(--red); color:#fff; }
+    .btn-danger:hover { background:#e83a2d; }
+  </style>
+</head>
+<body data-title="nav.gallery">
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span data-i18n="brand">Manhwa AI</span></a>
+      <div class="top-right">
+        <a class="toplink" href="index.html" data-i18n="nav.home">Home</a>
+        <div id="langSwitch"></div>
+      </div>
+    </header>
+
+    <main class="sheet">
+      <div class="page-head">
+        <h1 data-i18n="gal.title">Gallery</h1>
+        <p data-i18n="gal.sub">Comics picked by the creator.</p>
+      </div>
+
+      <div class="note err" id="msg" hidden></div>
+
+      <div class="g-grid" id="grid"></div>
+      <p class="g-empty" id="empty" hidden></p>
+    </main>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="config.js"></script>
+  <script>
+  (function () {
+    const C = window.APP_CONFIG || {};
+    const T = (k, v) => window.I18N.t(k, v);
+    const $ = id => document.getElementById(id);
+    let rows = [];
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
+
+    function render() {
+      $('grid').innerHTML = rows.map(r => {
+        const cover = r.images && r.images[0];
+        const date = new Date(r.created_at).toLocaleDateString(window.I18N.lang === 'zh-TW' ? 'zh-TW' : window.I18N.lang);
+        const img = cover ? '<img data-src="' + esc(cover) + '" alt="' + esc(r.title || '') + '" decoding="async">' : '';
+        return '<article class="g-card"><a class="g-cover" href="result.html?job=' + r.id + '" aria-label="' + esc(T('gal.open')) + '">' + img + '</a>' +
+          '<div class="g-meta"><strong>' + esc(r.title || r.brand || '—') + '</strong><small>' + esc(date) + '</small></div></article>';
+      }).join('');
+      lazy();
+      const e = $('empty'); e.textContent = T('gal.empty.pub'); e.hidden = rows.length > 0;
+    }
+    // gambar dimuat hanya saat mendekati layar (hemat bandwidth Supabase)
+    let io;
+    function load(img) { img.onload = () => img.classList.add('loaded'); img.src = img.dataset.src; img.removeAttribute('data-src'); }
+    function lazy() {
+      const imgs = document.querySelectorAll('img[data-src]');
+      if (!('IntersectionObserver' in window)) { imgs.forEach(load); return; }
+      if (!io) io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { load(e.target); io.unobserve(e.target); } }), { rootMargin: '200px' });
+      imgs.forEach(i => io.observe(i));
+    }
+    async function init() {
+      try {
+        const q = '/rest/v1/comics?select=id,title,brand,images,created_at&status=eq.completed&order=created_at.desc&limit=60';
+        const r = await fetch(C.SUPABASE_URL + q, { headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY } });
+        if (!r.ok) throw new Error(await r.text());
+        rows = await r.json(); $('msg').hidden = true;
+      } catch (e) { rows = []; $('msg').textContent = T('gal.err.load'); $('msg').hidden = false; }
+      render();
+    }
+    document.addEventListener('langchange', render);
+    init();
+  })();
+  </script>
+</body>
+</html>

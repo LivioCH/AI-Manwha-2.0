@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI 行銷分析儀表板</title>
+  <link rel="stylesheet" href="glass-dashboard.css" />
+</head>
+<body>
+
+<div class="bg"></div>
+
+<main class="dashboard">
+
+  <h1>AI 行銷分析</h1>
+
+  <!-- INPUT -->
+  <section class="glass panel">
+    <label>
+      腳本品質（0–100）
+      <input type="range" id="scoreInput" min="0" max="100" value="85">
+    </label>
+    <span id="scoreValue">85</span>
+  </section>
+
+  <!-- CHARTS -->
+  <section class="grid">
+
+    <!-- PIE -->
+    <div class="glass card">
+      <h2>行銷潛力</h2>
+      <canvas id="pie" width="180" height="180"></canvas>
+      <p><strong id="scoreText">85</strong> / 100</p>
+    </div>
+
+    <!-- RADAR -->
+    <div class="glass card">
+      <h2>受眾分析</h2>
+      <canvas id="radar" width="260" height="260"></canvas>
+    </div>
+
+  </section>
+
+  <!-- AI DESCRIPTION -->
+  <section class="glass card">
+    <h2>AI 分析說明</h2>
+    <p id="suggestion"></p>
+  </section>
+
+  <!-- ACTIONS -->
+  <section class="actions">
+    <button class="primary">採用建議並生成內容</button>
+    <button class="ghost">返回編輯</button>
+  </section>
+
+</main>
+
+<script src="dashboard.js"></script>
+</body>
+</html>

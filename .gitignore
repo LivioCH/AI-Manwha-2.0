@@ -1,0 +1,8 @@
+# Jangan ikut ke GitHub
+n8n/
+_backup_firebase/
+_backup_ui_v1/
+.vscode/
+.DS_Store
+test.html
+push.bat

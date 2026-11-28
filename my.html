@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI漫畫行銷 — 我的漫畫</title>
+  <link rel="stylesheet" href="styles.css">
+  <!-- 為避免快取復原導致畫面仍可見，保險起見 -->
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+
+  <!-- 路由守衛：未登入則立即重新導向（無法返回） -->
+  <script>
+    (function guard(){
+      try{
+        var loggedIn = !!(localStorage.getItem('session') || localStorage.getItem('token'));
+        if(!loggedIn){
+          location.replace('auth.html?tab=login&from=my');
+        }
+      }catch(e){
+        location.replace('auth.html?tab=login&from=my');
+      }
+    })();
+    // 從 bfcache（返回）復歸時也檢查
+    window.addEventListener('pageshow', function(e){
+      try{
+        if(e.persisted){ // 從 bfcache 復歸
+          var loggedIn = !!(localStorage.getItem('session') || localStorage.getItem('token'));
+          if(!loggedIn){
+            location.replace('auth.html?tab=login&from=bfcache');
+          }
+        }
+      }catch(_){}
+    });
+  </script>
+
+  <style>
+    /* ─────────────────────────────────────────
+      我的漫畫（my.html）專用：僅讓四格的間距可變
+      ───────────────────────────────────────── */
+
+    /* 將間距以 CSS 變數集中管理；依螢幕寬度自動在 2px～8px 之間調整（中心 0.6vw） */
+    /* 版面收斂與間距量（恢復先前的 clamp 設定） */
+    :root{
+      --collage-gap: clamp(2px, 0.6vw, 8px); /* ← 還原為前一次設定 */
+      --collage-radius: 10px;
+      --cell-radius: 10px;
+    }
+
+    /* 2×2 佈局（間距可變） */
+    .mini-collage{
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows:    1fr 1fr;
+      gap: var(--collage-gap);
+      border-radius: var(--collage-radius);
+      overflow: hidden;
+    }
+
+    /* 將每格固定為「正方形且同尺寸」（排除邊距/邊框差異） */
+    .mini-collage .cell{
+      margin: 0;
+      padding: 0;
+      border: 0;                 /* 間距交由 gap 控制，故移除邊框 */
+      border-radius: var(--cell-radius);
+      aspect-ratio: 1 / 1;       /* 強制正方形 */
+      overflow: hidden;
+    }
+
+    /* 圖片統一為填滿且置中裁切 */
+    .mini-collage img{
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;         /* 等比例裁切填滿 */
+      object-position: center;   /* 置中對齊 */
+    }
+
+    /* 工具列：置中排列＋日期置於下排置中 */
+    .comic-card .toolbar{
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      align-items: center;
+      justify-content: center;
+    }
+    .comic-card .toolbar .badge{
+      order: 99;
+      flex-basis: 100%;
+      text-align: center;
+      margin-top: 6px;
+    }
+
+    /* 標題：置中並統一顏色 */
+    .card-title{
+      font-size: 1.06rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+      text-align: center;
+      display: block;
+      color: var(--fg-strong, #0f172a);
+    }
+    .comic-card .card-title a,
+    .comic-card .card-title a:visited,
+    .comic-card .card-title a:hover,
+    .comic-card .card-title a:active{
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .empty{ text-align:center; color:var(--muted); padding:28px 10px; }
+    .whoami-line{ margin:4px 0 10px; color:var(--muted); }
+
+    /* 頁面寬度與卡片尺寸維持不變（依現有 styles.css） */
+  </style>
+</head>
+<body class="form-glass">
+  <div class="wrap">
+    <header class="hero">
+      <h1 class="hero-title">我的漫畫</h1>
+      <p class="hero-kicker">已產生的四格漫畫清單。登入狀態會與帳號雲端同步。</p>
+
+      <!-- 顯示順序：標題/說明 → 已登入：xxx → 按鈕群 -->
+      <p id="whoamiLine" class="whoami-line" hidden>
+        已登入：<span id="whoami"></span>
+      </p>
+
+      <div class="actions">
+        <!-- 依指定順序：回首頁 → 以會員身份填寫 → 登出 -->
+        <a class="btn btn-ghost"  href="index.html" role="button">回首頁</a>
+        <a id="makeLink"  class="btn btn-primary" href="form.html" role="button">訪客直接填寫</a>
+        <a id="logoutLink" class="btn btn-ghost" href="#" role="button" hidden>登出</a>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div id="list" class="grid-2"></div>
+      <div id="empty" class="empty" hidden>尚無紀錄。可以先 <a href="form.html">產生第一個漫畫</a>。</div>
+    </section>
+  </div>
+
+  <!-- 先載入共用工具（getSession / listLocalJobs / compose2x2 等） -->
+  <script src="common.js"></script>
+
+  <!-- （可選）3 筆預設 Job 種子資料：使用 .png；僅在不存在時寫入；建立時間隨機化
+       ※ `?reseed=1` 參數開啟本頁時，會清掉「允許名單以外」的 job:* 只保留這三筆 -->
+  <script>
+  (function seedPresetJobsOnce(){
+    try{
+      const hasJob = (id) => !!localStorage.getItem('job:'+id);
+      const putJob = (job) => {
+        const row = {
+          jobId: String(job.jobId),
+          createdAt: job.createdAt || Date.now(),
+          images: (job.images || []).slice(0,4),
+          prompts: job.prompts || undefined,
+          owner: (typeof getSession === 'function' && getSession()) || undefined
+        };
+        localStorage.setItem('job:'+row.jobId, JSON.stringify(row));
+      };
+
+      /* 生成一個「最近 N 天內」的隨機時間（避免都同一時刻） */
+      function randomPastTimestamp(daysWindow = 60){
+        const now = Date.now();
+        const dayMs = 24*60*60*1000;
+        const pastDays = Math.floor(Math.random() * Math.max(1, daysWindow)); // 0..(daysWindow-1)
+        const withinDay = Math.floor(Math.random() * dayMs); // 0..86399999
+        return now - pastDays*dayMs - withinDay;
+      }
+
+      /* 這三筆為唯一允許的預設資料（允許名單） */
+      const presets = [
+        {
+          jobId: '1767414123864',
+          images: [
+            'assets/sample1/1.png','assets/sample1/2.png','assets/sample1/3.png','assets/sample1/4.png'
+          ],
+          prompts: { title: 'recycle feels better' },
+          createdAt: randomPastTimestamp(60)
+        },
+        {
+          jobId: '1767415123001',
+          images: [
+            'assets/sample2/1.png','assets/sample2/2.png','assets/sample2/3.png','assets/sample2/4.png'
+          ],
+          prompts: { title: 'Lumina Brew' },
+          createdAt: randomPastTimestamp(60)
+        },
+        {
+          jobId: '1767416123002',
+          images: [
+            'assets/sample3/1.png','assets/sample3/2.png','assets/sample3/3.png','assets/sample3/4.png'
+          ],
+          prompts: { title: 'Lumina Drive' },
+          createdAt: randomPastTimestamp(60)
+        }
+      ];
+
+      /* 將允許的 jobId 帶到全域，供下面 init() 過濾顯示用 */
+      window.__ALLOW_JOB_IDS__ = presets.map(p => String(p.jobId));
+
+      /* reseed=1 時，清除允許名單以外的 job:*，確保只剩三筆 */
+      const reseed = new URLSearchParams(location.search).get('reseed') === '1';
+      if (reseed) {
+        try {
+          const allow = new Set(window.__ALLOW_JOB_IDS__.map(id => 'job:'+id));
+          const toDelete = [];
+          for (let i=0;i<localStorage.length;i++){
+            const k = localStorage.key(i);
+            if (k && k.startsWith('job:') && !allow.has(k)) toDelete.push(k);
+          }
+          toDelete.forEach(k => localStorage.removeItem(k));
+        } catch {}
+      }
+
+      /* 寫入不存在的三筆（若已存在則略過） */
+      presets.forEach(p => { if (!hasJob(p.jobId)) putJob(p); });
+    }catch(e){ console.warn('preset seed skipped:', e); }
+  })();
+  </script>
+
+  <script>
+    /* =========================================================
+     * 0) 標頭狀態：依登入切換 CTA 與「已登入：xxx」顯示
+     * ========================================================= */
+    document.addEventListener('DOMContentLoaded', () => {
+      const sessionEmail = (typeof getSession === 'function') ? (getSession() || '') : '';
+      const token       = (typeof getToken   === 'function') ? (getToken()   || '') : '';
+      const loggedIn    = !!(sessionEmail || token);
+
+      const whoamiLine = document.getElementById('whoamiLine');
+      const whoamiSpan = document.getElementById('whoami');
+      const make       = document.getElementById('makeLink');
+      const logout     = document.getElementById('logoutLink');
+
+      if (loggedIn) {
+        if (whoamiLine) whoamiLine.hidden = false;
+        if (whoamiSpan) whoamiSpan.textContent = sessionEmail || '已登入';
+        if (make)   { make.textContent = '以會員身份填寫'; make.href = 'form.html'; }
+
+        // 登出：清除 Session → 以 location.replace 導向 auth.html（無法返回）
+        if (logout) {
+          logout.hidden = false;
+          logout.addEventListener('click', (e) => {
+            e.preventDefault();
+            try{ typeof clearSession === 'function' && clearSession(); }catch(_){}
+            // 若使用 token，也一併移除
+            try{ localStorage.removeItem('token'); }catch(_){}
+            location.replace('auth.html?tab=login&signedout=1');
+          });
+        }
+      } else {
+        // 保險（已有路由守衛，通常不會走到這裡）
+        if (whoamiLine) whoamiLine.hidden = true;
+        if (make)   { make.textContent = '訪客直接填寫'; make.href = 'form.html'; }
+        if (logout) logout.hidden = true;
+      }
+    });
+
+    /* =========================================================
+     * 1) 載圖容錯（PNG → JPG 的 fallback）
+     * ========================================================= */
+    function setImgSrcWithFallback(img, candidates){
+      let i = 0;
+      const tryNext = () => {
+        while (i < candidates.length && !candidates[i]) i++;
+        if (i >= candidates.length) return;
+        const url = candidates[i++];
+        img.onerror = tryNext;
+        img.src = url;
+      };
+      tryNext();
+    }
+
+    /* =========================================================
+     * 2) 資料源：優先後端，否則使用 localStorage
+     * ========================================================= */
+    async function fetchComics(){
+      const token = (typeof getToken === 'function') ? getToken() : '';
+      try{
+        // 若已有後端 API，可改為呼叫後端：
+        // const res = await fetch('/api/comics?limit=50', { headers:{ Authorization:'Bearer ' + token } });
+        // if(!res.ok) throw new Error('API ' + res.status);
+        // return await res.json();
+
+        return (typeof listLocalJobs === 'function') ? listLocalJobs() : [];
+      }catch(e){
+        console.warn('fetchComics fallback to local', e);
+        return (typeof listLocalJobs === 'function') ? listLocalJobs() : [];
+      }
+    }
+
+    /* =========================================================
+     * 3) 畫面組裝（含標題、PNG fallback、置中）
+     * ========================================================= */
+    function renderList(rows){
+      const host  = document.getElementById('list');
+      const empty = document.getElementById('empty');
+      host.innerHTML = '';
+
+      if(!rows.length){
+        empty.hidden = false;
+        return;
+      }
+      empty.hidden = true;
+
+      rows.forEach(row=>{
+        const { jobId, images = [], createdAt } = row;
+        const title = (row?.prompts && row.prompts.title) || row?.title || ('#' + jobId);
+
+        const card = document.createElement('div');
+        card.className = 'card comic-card';
+
+        /* --- 標題 --- */
+        const header = document.createElement('div');
+        header.className = 'card-header';
+        const h3 = document.createElement('h3');
+        h3.className = 'card-title';
+        h3.textContent = title;
+        header.appendChild(h3);
+        card.appendChild(header);
+
+        /* --- 2×2 預覽（先試 .png 再 .jpg）--- */
+        const collage = document.createElement('div');
+        collage.className = 'mini-collage';
+        for(let i=0;i<4;i++){
+          const cell = document.createElement('figure'); cell.className = 'cell';
+          const img  = new Image(); img.alt = `#${jobId} - 圖 ${i+1}`;
+          img.loading = 'lazy';
+          setImgSrcWithFallback(img, [
+            images[i],
+            `demo/${i+1}.png`,
+            `demo/${i+1}.jpg`
+          ]);
+          cell.appendChild(img);
+          collage.appendChild(cell);
+        }
+        card.appendChild(collage);
+
+        /* --- 工具列 --- */
+        const bar = document.createElement('div');
+        bar.className = 'toolbar';
+        bar.innerHTML = `
+          <button class="btn btn-primary" data-dl="${jobId}">下載</button>
+          <button class="btn btn-ghost"   data-open="${jobId}">開啟</button>
+          <button class="btn btn-ghost"   data-reuse="${jobId}">再生成</button>
+          <button class="btn btn-ghost"   data-del="${jobId}">刪除</button>
+          <span class="badge">${createdAt ? new Date(createdAt).toLocaleString() : jobId}</span>
+        `;
+        card.appendChild(bar);
+
+        /* --- 事件 --- */
+        const onDownload = async () => {
+          try{
+            const dataUrl = await compose2x2(images, { size: 1024, allowPlaceholders: true });
+            downloadDataUrl(dataUrl, `comic_${jobId}_2x2.png`);
+          }catch(err){
+            alert('合成失敗（可能為跨網域圖片）。請改在結果頁下載，或使用同源圖片。');
+          }
+        };
+        bar.querySelector('[data-dl]')   ?.addEventListener('click', onDownload);
+        bar.querySelector('[data-open]') ?.addEventListener('click', ()=>location.href=`result.html?job=${encodeURIComponent(jobId)}`);
+        bar.querySelector('[data-reuse]')?.addEventListener('click', ()=>location.href=`form.html?from=${encodeURIComponent(jobId)}`);
+        bar.querySelector('[data-del]')  ?.addEventListener('click', ()=>{
+          if(confirm('確定要刪除此紀錄？')){
+            if (typeof deleteLocalJob === 'function') deleteLocalJob(jobId);
+            card.remove();
+            if(!document.querySelector('.comic-card')) document.getElementById('empty').hidden = false;
+          }
+        });
+
+        host.appendChild(card);
+      });
+    }
+
+    /* =========================================================
+     * 4) 啟動
+     * ========================================================= */
+    (async function init(){
+      const rows = await fetchComics();
+      const allow = new Set((window.__ALLOW_JOB_IDS__ || []).map(String));
+      const filtered = rows.filter(r => allow.has(String(r?.jobId)));
+      // 預期為新→舊排序；以防萬一，安全起見再限制為 3 筆
+      renderList(filtered.slice(0, 3));
+    })();
+  </script>
+</body>
+</html>

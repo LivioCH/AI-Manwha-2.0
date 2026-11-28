@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Manhwa AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-title="gen.title">
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span data-i18n="brand">Manhwa AI</span></a>
+      <div class="top-right">
+        <a class="toplink" href="gallery.html" data-i18n="nav.gallery">Gallery</a>
+        <div id="langSwitch"></div>
+      </div>
+    </header>
+
+    <main class="sheet center">
+      <div class="page-head">
+        <h1 data-i18n="gen.title">Creating your comic</h1>
+        <p class="sub" style="margin-inline:auto" data-i18n="gen.sub"></p>
+      </div>
+
+      <div class="tiles" aria-hidden="true">
+        <div class="tile" id="t1">1</div>
+        <div class="tile" id="t2">2</div>
+        <div class="tile" id="t3">3</div>
+        <div class="tile" id="t4">4</div>
+      </div>
+
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="barBox"><i id="bar"></i></div>
+      <p class="status" id="tip" role="status" aria-live="polite"></p>
+      <p class="sub" id="elapsed"></p>
+      <div class="note slow" id="slow" hidden data-i18n="gen.slow"></div>
+      <div id="retryBox" class="slow" hidden>
+        <button class="btn btn-primary" id="retryNow" type="button" data-i18n="gen.retry">Try again</button>
+        <p class="sub" style="font-size:14px" data-i18n="gen.retry.warn"></p>
+      </div>
+      <div class="note err slow" id="retryMsg" hidden></div>
+
+      <div class="actions" style="justify-content:center">
+        <a class="btn" href="form.html" data-i18n="gen.back">Back to form</a>
+      </div>
+    </main>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="config.js"></script>
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+    const cfg = window.APP_CONFIG;
+    const supabase = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+    const T = (k, v) => window.I18N.t(k, v);
+    const $ = id => document.getElementById(id);
+
+    const qs = new URLSearchParams(location.search);
+    const jobId = qs.get('job');
+    const isRetry = qs.get('retry') === '1';
+    let seenProcessing = !isRetry;   // saat coba lagi, abaikan status lama sampai n8n mulai lagi
+    const started = Date.now();
+    let step = 0, lastStatus = 'pending', finished = false, fixedMsg = null;
+    let attemptStart = Date.now(), tries = 0, retryMsgKey = '';
+    const MAX_TRIES = 3, RETRY_AFTER = 60;   // detik sebelum tombol coba lagi muncul
+    let guardUntil = isRetry ? started + 20000 : 0;
+
+    /* langkah: 0 bangun, 1 skrip, 2-5 panel 1-4, 6 unggah */
+    function stepText(i) {
+      if (i === 0) return T('gen.s0');
+      if (i === 1) return T('gen.s1');
+      if (i >= 2 && i <= 5) return T('gen.draw', { n: i - 1 });
+      return T('gen.s6');
+    }
+    function paint() {
+      const pct = finished ? 100 : Math.min(92, 8 + step * 13);
+      $('bar').style.width = pct + '%';
+      $('barBox').setAttribute('aria-valuenow', String(pct));
+      for (let k = 1; k <= 4; k++) {
+        const el = $('t' + k), at = k + 1;
+        el.classList.toggle('active', !finished && step === at);
+        el.classList.toggle('done', finished || step > at);
+        el.textContent = (finished || step > at) ? '✓' : String(k);
+      }
+      $('tip').textContent = fixedMsg ? T(fixedMsg) : stepText(step);
+      const s = Math.round((Date.now() - attemptStart) / 1000);
+      $('elapsed').textContent = T('gen.elapsed', { s });
+      const waiting = !finished && jobId;
+      $('slow').hidden = !(waiting && ((lastStatus === 'pending' && s > 30) || s > RETRY_AFTER));
+      const canRetry = waiting && s > RETRY_AFTER && tries < MAX_TRIES;
+      $('retryBox').hidden = !canRetry;
+      if (waiting && s > RETRY_AFTER && tries >= MAX_TRIES) { $('retryMsg').textContent = T('gen.giveup'); $('retryMsg').hidden = false; }
+      else if (retryMsgKey) { $('retryMsg').textContent = T(retryMsgKey); $('retryMsg').hidden = false; }
+      else $('retryMsg').hidden = true;
+    }
+    document.addEventListener('langchange', paint);
+
+    // animasi hanya perkiraan: berhenti di panel 4 sampai hasil nyata datang
+    const anim = setInterval(() => { if (step < 5) step++; paint(); }, 3500);
+    const clock = setInterval(paint, 1000);
+    paint();
+
+
+    /* ---- coba lagi: picu ulang n8n untuk job yang sama ---- */
+    $('retryNow').addEventListener('click', async () => {
+      const b = $('retryNow');
+      b.disabled = true;
+      try {
+        await fetch(cfg.N8N_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job_id: jobId }) });
+      } catch (e) {
+        retryMsgKey = 'gen.retry.fail'; b.disabled = false; paint(); return;
+      }
+      retryMsgKey = '';
+      tries++;
+      attemptStart = Date.now();
+      step = 1; seenProcessing = false; guardUntil = Date.now() + 20000;
+      b.disabled = false;
+      paint();
+    });
+
+    function goResult() {
+      finished = true; fixedMsg = 'gen.open';
+      clearInterval(anim); clearInterval(clock);
+      paint();
+      setTimeout(() => location.href = 'result.html?job=' + encodeURIComponent(jobId), 700);
+    }
+
+    async function check() {
+      if (!jobId) { clearInterval(anim); clearInterval(clock); fixedMsg = 'gen.nojob'; paint(); return; }
+      const { data, error } = await supabase.from('comics').select('status').eq('id', jobId).maybeSingle();
+      if (error) console.error(error);
+      if (data) {
+        lastStatus = data.status;
+        // kalau n8n sudah mulai, loncat minimal ke langkah "skrip"
+        if (data.status === 'processing' && step < 1) step = 1;
+        if (data.status === 'processing') seenProcessing = true;
+        const terminal = data.status === 'completed' || data.status === 'failed';
+        if (terminal && (seenProcessing || Date.now() > guardUntil)) return goResult();
+      }
+      if (Date.now() - attemptStart > 5 * 60 * 1000) return goResult();   // result.html menampilkan pesan timeout
+      setTimeout(check, 3000);
+    }
+    check();
+  </script>
+</body>
+</html>

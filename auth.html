@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Manhwa AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-title="auth.title">
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span data-i18n="brand">Manhwa AI</span></a>
+      <div class="top-right">
+        <a class="toplink" href="index.html" data-i18n="nav.home">Home</a>
+        <a class="toplink" href="gallery.html" data-i18n="nav.gallery">Gallery</a>
+        <div id="langSwitch"></div>
+      </div>
+    </header>
+
+    <main class="sheet narrow">
+      <div class="page-head">
+        <h1 data-i18n="auth.title">Member login / sign up</h1>
+        <p data-i18n="auth.sub"></p>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button id="tab-signup" class="btn" type="button" role="tab" aria-selected="true" aria-controls="panel-signup" data-i18n="auth.tab.signup">Sign up</button>
+        <button id="tab-login" class="btn" type="button" role="tab" aria-selected="false" aria-controls="panel-login" data-i18n="auth.tab.login">Log in</button>
+      </div>
+
+      <div id="panel-signup" role="tabpanel" aria-labelledby="tab-signup">
+        <form id="signup" class="stack" novalidate autocomplete="on">
+          <div class="field"><label for="name" data-i18n="auth.name">Name</label><input id="name" type="text" autocomplete="name"></div>
+          <div class="field"><label for="email" data-i18n="auth.email">Email</label><input id="email" type="email" autocomplete="email"></div>
+          <div class="field"><label for="pw" data-i18n="auth.pw">Password</label><input id="pw" type="password" autocomplete="new-password"></div>
+          <div class="actions">
+            <button class="btn btn-primary" type="submit" data-i18n="auth.signup">Create account</button>
+            <button class="btn" type="button" id="guestFromSignup" data-i18n="auth.guest">Continue as guest</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="panel-login" role="tabpanel" aria-labelledby="tab-login" hidden>
+        <form id="login" class="stack" novalidate autocomplete="on">
+          <div class="field"><label for="lemail" data-i18n="auth.email">Email</label><input id="lemail" type="email" autocomplete="email"></div>
+          <div class="field"><label for="lpw" data-i18n="auth.pw">Password</label><input id="lpw" type="password" autocomplete="current-password"></div>
+          <div class="actions">
+            <button class="btn btn-primary" type="submit" data-i18n="auth.login">Log in</button>
+            <button class="btn" type="button" id="guestFromLogin" data-i18n="auth.guest">Continue as guest</button>
+            <button class="btn btn-sm" type="button" id="fillDemo" data-i18n="auth.demo">Fill demo account</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="authNote" class="note err" role="alert" hidden></div>
+      <p class="sub" style="font-size:14px;margin-top:22px" data-i18n="auth.note"></p>
+    </main>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="common.js"></script>
+  <script>
+    const T = (k) => window.I18N.t(k);
+    const $ = id => document.getElementById(id);
+    const tabs = { signup: [$('tab-signup'), $('panel-signup')], login: [$('tab-login'), $('panel-login')] };
+    const note = $('authNote');
+    let noteKey = '';
+
+    function showNote(key) { noteKey = key; note.textContent = T(key); note.hidden = false; }
+    function hideNote() { noteKey = ''; note.hidden = true; }
+    document.addEventListener('langchange', () => { if (noteKey) note.textContent = T(noteKey); });
+
+    function setTab(which) {
+      for (const k in tabs) {
+        const on = k === which;
+        tabs[k][0].setAttribute('aria-selected', String(on));
+        tabs[k][0].classList.toggle('btn-primary', on);
+        tabs[k][1].hidden = !on;
+      }
+      hideNote();
+    }
+    tabs.signup[0].addEventListener('click', () => setTab('signup'));
+    tabs.login[0].addEventListener('click', () => setTab('login'));
+    (function initTab() {
+      const t = (typeof q === 'function' ? q('tab', '') : '').toLowerCase();
+      setTab(t === 'login' ? 'login' : 'signup');
+    })();
+
+    /* ---- pengguna lokal (demo, localStorage) ---- */
+    function getUsers() { try { return JSON.parse(localStorage.getItem('users') || '[]'); } catch (e) { return []; } }
+    function setUsers(arr) { localStorage.setItem('users', JSON.stringify(arr)); }
+    function ensureDemoUser() {
+      const users = getUsers();
+      if (!users.some(u => u.email === 'demo@example.com')) {
+        users.push({ name: 'Demo', email: 'demo@example.com', pw: 'demo1234' });
+        setUsers(users);
+      }
+    }
+
+    $('signup').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = $('name').value.trim(), email = $('email').value.trim(), pw = $('pw').value;
+      if (!name || !email || !pw) return showNote('auth.err.fill');
+      const users = getUsers();
+      if (users.some(u => u.email === email)) return showNote('auth.err.exists');
+      users.push({ name, email, pw });
+      setUsers(users);
+      if (typeof setSession === 'function') setSession(email);
+      location.href = 'my.html';
+    });
+
+    $('login').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const email = $('lemail').value.trim(), pw = $('lpw').value;
+      const user = getUsers().find(u => u.email === email && u.pw === pw);
+      if (!user) return showNote('auth.err.wrong');
+      if (typeof setSession === 'function') setSession(email);
+      location.href = 'my.html';
+    });
+
+    $('guestFromSignup').addEventListener('click', () => location.href = 'form.html');
+    $('guestFromLogin').addEventListener('click', () => location.href = 'form.html');
+
+    $('fillDemo').addEventListener('click', () => {
+      ensureDemoUser();
+      setTab('login');
+      $('lemail').value = 'demo@example.com';
+      $('lpw').value = 'demo1234';
+    });
+  </script>
+</body>
+</html>
